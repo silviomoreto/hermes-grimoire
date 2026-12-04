@@ -30,7 +30,15 @@ Settings come from environment variables, optionally from a `live_browser.env` f
   LIVE_BROWSER_CHROME         Chrome/Chromium binary (auto-detected otherwise)
   LIVE_BROWSER_CHROME_LANG    --lang for the dedicated Chrome, default en-US
   LIVE_BROWSER_LISTEN_HOST    interface to bind, default all (use 127.0.0.1 behind a local tunnel)
-  TZ                          time zone of the times printed in the link message (e.g. Europe/Lisbon)
+  TZ                          time zone of the link message times and of the dedicated Chrome's clock
+  LIVE_BROWSER_PROXY          optional proxy for the dedicated Chrome, e.g. socks5://127.0.0.1:1085
+  LIVE_BROWSER_PROXY_UP       optional shell command that brings the proxy up when it does not answer
+
+Fewer captchas: sites score a datacenter IP as a bot, so the human gets captcha after captcha.
+Point LIVE_BROWSER_PROXY at a residential exit you own, for example an SSH SOCKS tunnel to a
+machine at home (LIVE_BROWSER_PROXY_UP="ssh -f -N -D 127.0.0.1:1085 home-box"), and set TZ to
+that place. If the proxy is down, Chrome goes direct; `start` restarts the dedicated Chrome when
+its egress no longer matches (the profile keeps the logins).
 
 Security model: the link carries a 32-byte random token that works once and only for
 --open-minutes. Opening the link only shows a button (chat apps fetch links to build previews);
@@ -83,6 +91,8 @@ PUBLIC_URL = (setting("LIVE_BROWSER_PUBLIC_URL") or (f"https://{_railway}" if _r
 LISTEN_PORT = int(setting("LIVE_BROWSER_LISTEN_PORT") or setting("PORT") or "8080")
 LISTEN_HOST = setting("LIVE_BROWSER_LISTEN_HOST") or None  # None = every interface, IPv4 and IPv6
 TZ_NAME = setting("TZ")
+PROXY = setting("LIVE_BROWSER_PROXY")
+PROXY_UP = setting("LIVE_BROWSER_PROXY_UP")
 IDLE_SECONDS = 600
 
 TEXT = {
@@ -178,9 +188,62 @@ def find_chrome():
     sys.exit("Chrome/Chromium not found; set LIVE_BROWSER_CHROME")
 
 
-def ensure_live_chrome():
+def _proxy_addr():
+    """(host, port) of LIVE_BROWSER_PROXY, or None when unset or unparsable."""
+    u = urllib.parse.urlsplit(PROXY)
+    return (u.hostname, u.port) if u.hostname and u.port else None
+
+
+def proxy_up():
+    import socket
+    addr = _proxy_addr()
+    if not addr:
+        return False
+    try:
+        socket.create_connection(addr, timeout=3).close()
+        return True
+    except OSError:
+        return False
+
+
+def ensure_proxy():
+    """True when Chrome should use LIVE_BROWSER_PROXY: it answers, or LIVE_BROWSER_PROXY_UP brought it up."""
+    if not PROXY:
+        return False
+    if proxy_up():
+        return True
+    if PROXY_UP:
+        os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
+        with open(CHROME_LOG, "ab") as log:
+            subprocess.run(PROXY_UP, shell=True, stdout=log, stderr=log, stdin=subprocess.DEVNULL,
+                           start_new_session=True, timeout=60, check=False)
+        for _ in range(20):
+            if proxy_up():
+                return True
+            time.sleep(0.5)
+    print(f"warning: proxy {PROXY} is down; Chrome goes direct", file=sys.stderr)
+    return False
+
+
+def chrome_egress():
+    """'proxy' or 'direct' for the running dedicated Chrome, read from its command line."""
+    out = subprocess.run(["pgrep", "-af", f"remote-debugging-port={LIVE_PORT}"],
+                         capture_output=True, text=True).stdout
+    return "proxy" if "--proxy-server=" in out else "direct"
+
+
+def ensure_live_chrome(match_egress=False):
+    """Start the dedicated Chrome if needed. match_egress=True also restarts a running Chrome whose
+    egress (proxy or direct) no longer matches what is available; logins survive in the profile."""
+    want_proxy = ensure_proxy()
     if cdp_up(LIVE_PORT):
-        return
+        if not match_egress or (chrome_egress() == "proxy") == want_proxy:
+            return
+        subprocess.run(["pkill", "-f", f"remote-debugging-port={LIVE_PORT}"], check=False)
+        for _ in range(20):
+            time.sleep(0.5)
+            if not cdp_up(LIVE_PORT):
+                break
     os.makedirs(LIVE_PROFILE, exist_ok=True)
     for n in ("SingletonLock", "SingletonSocket", "SingletonCookie"):  # stale locks after a container restart
         try:
@@ -195,12 +258,14 @@ def ensure_live_chrome():
     ua = f"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36"
     os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
     log = open(CHROME_LOG, "ab")
+    extra = [f"--proxy-server={PROXY}", "--proxy-bypass-list=<-loopback>"] if want_proxy else []
+    tz = ["env", f"TZ={TZ_NAME}"] if TZ_NAME else []  # pages read TZ as their clock: match it to the exit IP
     subprocess.Popen(
-        [chrome, "--headless=new", "--no-sandbox", "--disable-dev-shm-usage", "--no-first-run",
+        [*tz, chrome, "--headless=new", "--no-sandbox", "--disable-dev-shm-usage", "--no-first-run",
          "--no-default-browser-check", "--disable-background-networking",
          "--remote-debugging-address=127.0.0.1", f"--remote-debugging-port={LIVE_PORT}",
          f"--user-data-dir={LIVE_PROFILE}", f"--lang={setting('LIVE_BROWSER_CHROME_LANG', 'en-US')}",
-         "--window-size=1280,900", f"--user-agent={ua}", "about:blank"],
+         "--window-size=1280,900", f"--user-agent={ua}", *extra, "about:blank"],
         stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True)
     for _ in range(40):
         time.sleep(0.5)
@@ -273,7 +338,7 @@ def cmd_start(args):
         sys.exit("set LIVE_BROWSER_PUBLIC_URL (the https URL that reaches LIVE_BROWSER_LISTEN_PORT); see --help")
     cmd_stop(argparse.Namespace(chrome=False), reason=TEXT["r_replaced"], quiet=True)
     if port == LIVE_PORT:
-        ensure_live_chrome()
+        ensure_live_chrome(match_egress=True)
     elif not cdp_up(port):
         sys.exit(f"no Chrome answering on CDP port {port}")
     if args.url:

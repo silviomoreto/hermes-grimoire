@@ -42,8 +42,19 @@ Your agent hits a captcha, an SMS or app 2FA prompt, or a password it must not k
    - `LIVE_BROWSER_ALLOWED_PORTS=9334,9339`: other dedicated Chromes that may be shared.
    - `LIVE_BROWSER_DENY_PORTS=9333`: Chromes that can never be shared, for example a messaging app.
    - `LIVE_BROWSER_STATE_DIR` and `LIVE_BROWSER_PROFILE_DIR`: defaults under `$HERMES_HOME/live-browser`.
-   - `TZ`: time zone of the times in the link message.
-4. **One-tap command (recommended).** Add a quick command, so the link arrives even while the agent is busy. Then **restart the gateway**: it reads `config.yaml` only at startup, and until then `/browser` answers "Unknown command".
+   - `TZ`: time zone of the times in the link message and of the dedicated Chrome's clock.
+   - `LIVE_BROWSER_PROXY` and `LIVE_BROWSER_PROXY_UP`: fewer captchas (next item).
+4. **Fewer captchas (optional).** Sites score a datacenter IP as a bot, so the user gets captcha after captcha, worse when the IP's country does not match the browser language and clock. Send the dedicated Chrome out through a residential connection you own, for example an SSH SOCKS tunnel to a machine at home:
+   ```
+   LIVE_BROWSER_PROXY=socks5://127.0.0.1:1085
+   LIVE_BROWSER_PROXY_UP=ssh -f -N -D 127.0.0.1:1085 -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes home-box
+   TZ=<the home machine's time zone>
+   ```
+   - `start` brings the tunnel up when the port does not answer and restarts the dedicated Chrome when its egress (proxy or direct) no longer matches. The profile keeps the logins.
+   - If the tunnel cannot come up (the home machine is off), Chrome goes direct and the script prints a warning.
+   - Use it only for the human handoff Chrome. Bulk scraping through a home connection can get that IP flagged.
+   - Expect home upload speed: logins and captchas are fine, heavy pages are slower.
+5. **One-tap command (recommended).** Add a quick command, so the link arrives even while the agent is busy. Then **restart the gateway**: it reads `config.yaml` only at startup, and until then `/browser` answers "Unknown command".
    ```yaml
    quick_commands:
      browser:
