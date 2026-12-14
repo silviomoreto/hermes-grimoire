@@ -25,7 +25,8 @@ A cron runs every night (e.g. 3:30 am), silently, on a strong model (e.g. Opus).
    - Promises with dates
    - Mistakes and lessons
    - Memory suggestions
-5. **Stays silent.** It answers `[SILENT]`, except when the user must know something today: a broken promise, a routine failing for 2+ days, an expired token. Then it sends up to 3 lines.
+5. **Hands over to a fresh conversation.** Optional but recommended: right after the dream, the next user message starts a new gateway session (see "Dream, then a fresh session"). The diary is the thread that session picks up.
+6. **Stays silent.** It answers `[SILENT]`, except when the user must know something today: a broken promise, a routine failing for 2+ days, an expired token. Then it sends up to 3 lines.
 
 ## Setup
 1. Copy `scripts/day_transcript.py` to `<HERMES_HOME>/scripts/` and test it: `python3 day_transcript.py 26 --out /tmp/day.txt`.
@@ -38,6 +39,38 @@ A cron runs every night (e.g. 3:30 am), silently, on a strong model (e.g. Opus).
 
 4. Optional: `hermes config set curator.consolidate true`. The weekly cleanup then merges duplicate skills.
 5. Several profiles on one machine: stagger the times (e.g. 3:00 and 3:30) so they don't compete for the same quota.
+6. Recommended: pair the dream with a daily fresh session (next section).
+
+## Dream, then a fresh session (cuts tokens)
+Every gateway message resends the whole conversation. A chat that runs for a week costs several times more per message than a fresh one (seen in practice: ~70k tokens per call on a new chat, ~300k after 7 days). Resetting it daily cuts that cost by roughly half. The dream makes the reset safe: it writes open items and promises down first, so the new session loses nothing that matters.
+
+**Order: dream first, reset after.** Dreaming first lets the dream save what lives only in the live chat to the task list and the diary, and the fresh session starts with the diary already written. If you reset first, the morning chat starts without yesterday's diary.
+
+1. Install the reset plugin in each profile (core Hermes no longer resets on timers):
+
+   ```bash
+   hermes plugins install hermes-session-reset-policy
+   hermes plugins enable hermes-session-reset-policy
+   ```
+
+2. Add to the profile's `config.yaml`. `at_hour` is the **server's** local hour: on a UTC server, 7 = 4 am in UTC-3. Pick an hour after the dream finishes.
+
+   ```yaml
+   session_reset:
+     mode: daily
+     at_hour: 7                 # server time; after the dream
+     daily_min_idle_minutes: 120  # never cut a conversation that is still going
+     carry_over:
+       enabled: true            # the new session gets a short excerpt of the old one
+       turns: 6
+       max_chars: 2500
+       max_age_hours: 24
+   ```
+
+   The plugin starts the new session on the first message past the boundary. It uses no timers and no background writes, and it takes effect after the gateway restarts.
+3. Add a paragraph to the dream prompt (template in `references/prompt.md`): every open item, promise or piece of context that exists only in the live chat must be in the task list or today's diary before the dream ends.
+4. Add to the agent's main skill: in a fresh conversation, read the latest diary and the open tasks (or `session_search`) before answering about pending work, instead of asking the user.
+5. If the dream runs only a few nights a week, reset daily anyway and give the dream a transcript window that covers the nights in between (e.g. 72h for Mon/Wed/Fri).
 
 ## Rules that matter
 - **Don't let the dream write memory** if memory writes need approval (`memory.write_approval`) or memory is nearly full. Otherwise the user wakes up to a pile of approvals. Suggestions go in the diary.
@@ -52,6 +85,8 @@ A cron runs every night (e.g. 3:30 am), silently, on a strong model (e.g. Opus).
   - It reports broken routines; it doesn't fix them.
 - **Never invent anything that is not in the history.**
 - **When a conversation restarts from zero,** the agent reads the latest diary before answering about open items. Put this rule in the agent's main skill.
+- **Run the dream on a cheaper model** (e.g. Sonnet) once the prompt is stable: it is reading and summarizing, not reasoning hard.
+- **Don't put `session_reset` under `gateway:`.** The plugin reads the top-level block.
 
 ## Files
 - `scripts/day_transcript.py`: transcript of the last N hours from `<HERMES_HOME>/state.db`, opened read-only.

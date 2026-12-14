@@ -38,8 +38,10 @@ Goal: turn the last ~26 hours into learning that helps future sessions, with no 
    - No secrets, tokens or passwords.
    - <Specific confidentiality rules: confidential projects, company numbers only in the diary, etc.>
 
-7. LIMITS: don't create, edit or remove crons. Don't send messages, post or touch the calendar. A broken routine is only recorded and reported (step 8). Never invent what isn't in the history.
+7. HANDOVER: after this run, the next message from <user> starts a fresh conversation without yesterday's history (daily session reset). Every open item, promise or piece of context that exists only in the live chat must be in <task file> or today's diary before you finish.
 
-8. FINAL ANSWER: exactly [SILENT].
+8. LIMITS: don't create, edit or remove crons. Don't send messages, post or touch the calendar. A broken routine is only recorded and reported (step 9). Never invent what isn't in the history.
+
+9. FINAL ANSWER: exactly [SILENT].
    - Exception: something <user> must know today (an overdue promise, a routine failing for 2+ days, an expired token).
    - In that case, send '🌙 <agent name> ·' and up to 3 lines.

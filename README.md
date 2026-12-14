@@ -12,7 +12,7 @@ Each skill is a spell: a folder with a `SKILL.md` (when to use it and how), plus
 |---|-------|--------------|
 | 0 | [`grimoire`](skills/grimoire) | The book itself: installs every spell, tells you what's new and updates them. Start here. |
 | 1 | [`hermes-railway-savings`](skills/hermes-railway-savings) | Run Hermes on Railway on a diet: RAM, disk and routine tokens. Ships with a memory watcher and a daily scratch cleanup. |
-| 2 | [`nightly-dream`](skills/nightly-dream) | A nightly routine where the agent rereads the day, turns your corrections into skill rules and writes a diary. |
+| 2 | [`nightly-dream`](skills/nightly-dream) | A nightly routine where the agent rereads the day, turns your corrections into skill rules and writes a diary, then hands over to a fresh daily session to cut tokens. |
 | 3 | [`whatsapp-web`](skills/whatsapp-web) | Your agent reads and sends on your own WhatsApp (text, images, reply watchers), always with your approval. |
 | 4 | [`web-form-filling`](skills/web-form-filling) | Fill forms on Angular/React sites through the browser: vault login, dropdowns, autocompletes, bulk imports, read-back before saving. |
 | 5 | [`live-browser-handoff`](skills/live-browser-handoff) | Your agent sends a one-time link and you drive its headless Chrome live from your phone: captchas, 2FA, passwords it must not know. |
